@@ -1,6 +1,6 @@
 // =====================================================
-// markdown.js (v2, adds foldable <details> blocks): shared, SAFE Markdown rendering for the Grist widgets (admin.js, compute.js...).
-// Exposes window.HubMarkdown = { load(), fill(node, text, md), plain(text) }.
+// markdown.js (v2, adds foldable <details> blocks): shared, SAFE Markdown rendering for the Grist widgets (dashboard.js, admin.js, compute.js).
+// Exposes window.HubMarkdown = { load(), fill(node, text, md), plain(text), normaliseLists(text) }.
 //
 // Needs markdown-it.min.js (markdown-it 14.1.0, MIT) in the SAME folder as this file.
 // The text comes from the Grist document, so rendering must never be able to run code:
@@ -15,7 +15,12 @@
     const SCRIPT_URL = document.currentScript ? document.currentScript.src : location.href;
     const MARKDOWN_FILE = "markdown-it.min.js";
 
-    // Styles for any element carrying the class "md" (inserted once)
+    // Styles for any element carrying the class "md" (inserted once).
+// Each widget keeps its own colours by defining (optional) CSS variables, e.g. in its own injected style:
+//   --md-link        colour of the links             (default #1f5fcf)
+//   --md-code-bg     background of code / pre        (default rgba(0,0,0,.06))
+//   --md-border      borders of the tables           (default #ccc)
+//   --md-quote       left border of the blockquotes  (default #ddd)
     const style = document.createElement("style");
     style.textContent = `
 .md { white-space: normal; }
@@ -24,13 +29,13 @@
 .md p { margin: 8px 0; }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-size: 15px; margin: 14px 0 6px; }
 .md ul, .md ol { margin: 8px 0; padding-left: 22px; }
-.md blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #ddd; color: #666; }
-.md code { background: rgba(0,0,0,.06); padding: 1px 4px; border-radius: 4px; font-size: 90%; }
-.md pre { background: rgba(0,0,0,.06); padding: 10px; border-radius: 6px; overflow: auto; white-space: pre-wrap; }
+.md blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--md-quote, #ddd); color: #666; }
+.md code { background: var(--md-code-bg, rgba(0,0,0,.06)); padding: 1px 4px; border-radius: 4px; font-size: 90%; }
+.md pre { background: var(--md-code-bg, rgba(0,0,0,.06)); padding: 10px; border-radius: 6px; overflow: auto; white-space: pre-wrap; }
 .md pre code { background: none; padding: 0; }
 .md table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
-.md th, .md td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; }
-.md a { color: #1f5fcf; text-decoration: underline; }
+.md th, .md td { border: 1px solid var(--md-border, #ccc); padding: 4px 8px; text-align: left; }
+.md a { color: var(--md-link, #1f5fcf); text-decoration: underline; }
 .md-details { margin: 8px 0; border: 1px solid rgba(0,0,0,.12); border-radius: 6px; background: rgba(255,255,255,.55); }
 .md-details > summary { cursor: pointer; padding: 6px 10px; font-weight: 600; }
 .md-details > summary:hover { background: rgba(0,0,0,.04); }
@@ -51,7 +56,12 @@
             }
             if (window.markdownit) return ready();
             const script = document.createElement("script");
-            script.src = new URL(MARKDOWN_FILE, SCRIPT_URL).href;
+            // Same "?v=" as this file's own address (set by hub-common.js from APP_VERSION): a new release
+            // is also fetched again for markdown-it, never served from an old browser cache
+            const src = new URL(MARKDOWN_FILE, SCRIPT_URL);
+            const version = new URL(SCRIPT_URL, location.href).searchParams.get("v");
+            if (version) src.searchParams.set("v", version);
+            script.src = src.href;
             script.onload = ready;
             script.onerror = function () {
                 console.warn(MARKDOWN_FILE + " not found next to markdown.js: descriptions shown as plain text.");
@@ -70,8 +80,14 @@
     const DROP = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "IMG", "SVG", "MATH", "FORM",
         "INPUT", "TEXTAREA", "SELECT", "BUTTON", "LINK", "META", "BASE"]);
 
+    // Links: http(s), mailto, and pdf:<file name | number> (a PDF attached to the row, opened by the widget with
+    // HubCommon.bindPdfLinks). A bare target without scheme, path or anchor ("AMS_form", "My%20file.pdf", "2") is read as
+    // pdf:<that>, so [text](AMS_form) works like [text](pdf:AMS_form). Nothing else is accepted.
     function safeHref(href) {
-        return /^(https?:|mailto:)/i.test(String(href || "").trim()) ? String(href).trim() : null;
+        const h = String(href || "").trim();
+        if (/^(https?:|mailto:|pdf:)/i.test(h)) return h;
+        if (h && !/^[a-z][a-z0-9+.-]*:/i.test(h) && !/[\/#?\\]/.test(h)) return "pdf:" + h;
+        return null;
     }
 
     // Rebuilds a clean copy: allowed tags only, no attribute except a checked href on links.
@@ -89,8 +105,12 @@
                     const href = safeHref(child.getAttribute("href"));
                     if (!href) { cleanNode(child, target); continue; }
                     copy.setAttribute("href", href);
-                    copy.setAttribute("target", "_blank");
-                    copy.setAttribute("rel", "noopener noreferrer");
+                    if (/^pdf:/i.test(href)) {
+                        copy.setAttribute("class", "pdf-link");   // handled by the widget, not a navigation
+                    } else {
+                        copy.setAttribute("target", "_blank");
+                        copy.setAttribute("rel", "noopener noreferrer");
+                    }
                 }
                 cleanNode(child, copy);
                 target.appendChild(copy);
@@ -108,8 +128,45 @@
     const CODE_FENCE = /^\s{0,3}(`{3,}|~{3,})/;
     const DETAILS_MAX_DEPTH = 5;
 
+    // Lists indented the way people type them are not read as lists by Markdown: a list right under a text line, or
+    // levels of 4 spaces, become text lines or code. This re-indents the list lines before rendering: one level per
+    // distinct indent (tabs = 4 spaces), 4 spaces per level, and a blank line where a list starts under a text line.
+    // Lines in code fences are left alone.
+    const LIST_LINE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S/;
+    function normaliseLists(text) {
+        const out = [];
+        const levels = [];   // indents (columns) of the open list levels
+        let fence = null;
+        let previous = "blank";   // kind of the previous line: "blank" | "list" | "text"
+        for (const line of String(text).split(/\r?\n/)) {
+            const f = CODE_FENCE.exec(line);
+            if (fence) {
+                if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+                out.push(line);
+                continue;
+            }
+            if (f) { fence = f[1]; levels.length = 0; previous = "text"; out.push(line); continue; }
+            const spaced = line.replace(/\t/g, "    ");
+            if (spaced.trim() === "") { previous = "blank"; out.push(line); continue; }
+            const column = /^ */.exec(spaced)[0].length;
+            if (!LIST_LINE.test(spaced)) {
+                if (column === 0) levels.length = 0;   // a text line at the margin ends the list
+                previous = "text";
+                out.push(line);
+                continue;
+            }
+            const starts = levels.length === 0;
+            while (levels.length && levels[levels.length - 1] > column) levels.pop();
+            if (!levels.length || levels[levels.length - 1] < column) levels.push(column);
+            if (starts && previous === "text") out.push("");   // the list starts under a text line
+            out.push(" ".repeat(4 * (levels.length - 1)) + spaced.slice(column));
+            previous = "list";
+        }
+        return out.join("\n");
+    }
+
     function appendMarkdown(target, text, md) {
-        const parsed = new DOMParser().parseFromString(md.render(text), "text/html");
+        const parsed = new DOMParser().parseFromString(md.render(normaliseLists(text)), "text/html");
         cleanNode(parsed.body, target);
     }
     function dedent(lines) {
@@ -210,5 +267,5 @@
             .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$|[.,;:!?])/g, "$1$2");
     }
 
-    window.HubMarkdown = { load: load, fill: fill, plain: plain };
+    window.HubMarkdown = { load: load, fill: fill, plain: plain, normaliseLists: normaliseLists };
 })();

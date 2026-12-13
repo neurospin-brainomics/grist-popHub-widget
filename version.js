@@ -9,7 +9,7 @@
 //   4. writes the version in the browser console
 // Load it BEFORE the widget script:  <script src="version.js?v=0.1.0"></script>
 // =====================================================
-window.APP_VERSION = "0.1.0";
+window.APP_VERSION = "0.2.1";
 
 (function () {
     const text = "Version " + window.APP_VERSION;

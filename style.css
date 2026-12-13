@@ -10,19 +10,6 @@ h1 {
     margin-bottom: 20px;
 }
 
-#resources {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 16px;
-}
-
-.resource-card {
-    background: white;
-    border-radius: 10px;
-    padding: 18px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
 .resource-header {
     display: flex;
     justify-content: space-between;
@@ -63,42 +50,4 @@ h1 {
     margin-top: 14px;
     padding-top: 12px;
     border-top: 1px solid #eee;
-}
-
-.chunk-list {
-    margin: 12px 0 0;
-    padding-left: 18px;
-    font-size: 14px;
-    color: #555;
-}
-
-.empty-state { color: #666; font-style: italic; }
-
-.task-link { background: none; border: none; padding: 0; font: inherit;
-             color: #2f6fdb; text-decoration: underline; cursor: pointer; text-align: left; }
-.task-link:hover { color: #2457ad; }
-
-.pdf-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 1000;
-               display: flex; align-items: center; justify-content: center; padding: 16px; }
-.pdf-overlay[hidden] { display: none; }
-.pdf-panel { background: #fff; border-radius: 10px; width: 100%; max-width: 900px;
-             height: 100%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
-.pdf-bar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #eee; }
-.pdf-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pdf-actions { display: flex; gap: 12px; font-size: 13px; }
-.pdf-status { padding: 16px; color: #666; }
-.pdf-status[hidden] { display: none; }
-.pdf-frame { flex: 1; width: 100%; border: 0; }
-
-.master-detail { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
-                 gap: 20px; align-items: start; }
-.master-detail #resources { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-.resource-detail { position: sticky; top: 12px; background: #fff; border-radius: 10px;
-                   padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,.08);
-                   max-height: calc(100vh - 24px); overflow: auto; }
-.resource-detail .resource-description { white-space: pre-line; }
-.resource-card.selected { outline: 2px solid #2f6fdb; }
-@media (max-width: 760px) {
-  .master-detail { grid-template-columns: 1fr; }
-  .resource-detail { position: static; }
 }
